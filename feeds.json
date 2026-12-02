@@ -1,0 +1,46 @@
+{
+  "categories": [
+    { "slug": "brasil", "name": "Brasil", "color": "#1B7F4B",
+      "feeds": ["https://g1.globo.com/rss/g1/brasil/",
+                "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml",
+                "https://www.cnnbrasil.com.br/feed/",
+                "https://feeds.folha.uol.com.br/poder/rss.xml"] },
+
+    { "slug": "america-latina", "name": "América Latina", "color": "#A85C2B",
+      "feeds": ["https://feeds.bbci.co.uk/news/world/latin_america/rss.xml",
+                "https://rss.nytimes.com/services/xml/rss/nyt/Americas.xml",
+                "https://www.infobae.com/feeds/rss/",
+                "https://cnnespanol.cnn.com/feed/",
+                "https://www.france24.com/es/rss"] },
+
+    { "slug": "geopolitica", "name": "Geopolítica", "color": "#3E5C9A",
+      "feeds": ["https://foreignpolicy.com/feed/",
+                "https://warontherocks.com/feed/",
+                "https://thediplomat.com/feed/",
+                "https://www.al-monitor.com/rss",
+                "https://feeds.bbci.co.uk/news/world/rss.xml"] },
+
+    { "slug": "economia", "name": "Economia", "color": "#C8961E",
+      "feeds": ["https://www.infomoney.com.br/feed/",
+                "https://www.moneytimes.com.br/feed/",
+                "https://feeds.bbci.co.uk/news/business/rss.xml",
+                "https://feeds.folha.uol.com.br/mercado/rss.xml"] },
+
+    { "slug": "esportes", "name": "Esportes", "color": "#B02A37",
+      "feeds": ["https://ge.globo.com/rss/ge/",
+                "https://feeds.bbci.co.uk/sport/rss.xml",
+                "https://www.espn.com/espn/rss/news"] },
+
+    { "slug": "cultura", "name": "Cultura", "color": "#6B4E9B",
+      "feeds": ["https://feeds.folha.uol.com.br/ilustrada/rss.xml",
+                "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml",
+                "https://www.artnews.com/feed/"] },
+
+    { "slug": "mundo", "name": "Mundo", "color": "#2F8F8F",
+      "feeds": ["https://feeds.bbci.co.uk/news/world/rss.xml",
+                "https://www.aljazeera.com/xml/rss/all.xml",
+                "https://rss.nytimes.com/services/xml/rss/nyt/World.xml",
+                "https://www.france24.com/en/rss",
+                "https://feeds.npr.org/1004/rss.xml"] }
+  ]
+}
