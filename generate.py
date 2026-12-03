@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
 SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
 API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
+TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
 MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
 API_URL = "https://api.deepseek.com/chat/completions"
 
@@ -27,19 +29,22 @@ UI = {
            "feed": "Feed RSS", "edition": "Edição de", "back": "← Voltar para hoje",
            "updated": "Atualizado em", "empty": "Sem notícias relevantes hoje. Aproveite o silêncio.",
            "ai": "Resumos gerados com apoio de IA e revisados por humano. Fontes citadas em cada item.",
-           "privacy": "Não copiamos matérias: resumimos com nossas palavras e linkamos a fonte original."},
+           "privacy": "Não copiamos matérias: resumimos com nossas palavras e linkamos a fonte original.",
+           "hl": "Destaques de Hoje", "hl_sub": "Arraste para o lado e veja o que move o mundo."},
     "en": {"tagline": "The world in perspective — with a discreet smile.",
            "why": "Why it matters:", "archive": "Archive", "about": "About",
            "feed": "RSS Feed", "edition": "Edition of", "back": "← Back to today",
            "updated": "Updated on", "empty": "No relevant news today. Enjoy the silence.",
            "ai": "Summaries generated with AI support and reviewed by a human. Sources cited in every item.",
-           "privacy": "We don't copy articles: we summarise in our own words and link to the original source."},
+           "privacy": "We don't copy articles: we summarise in our own words and link to the original source.",
+           "hl": "Today's Highlights", "hl_sub": "Scroll sideways to see what moves the world."},
     "es": {"tagline": "El mundo en perspectiva — con una sonrisa discreta.",
            "why": "Por qué importa:", "archive": "Archivo", "about": "Acerca de",
            "feed": "Feed RSS", "edition": "Edición del", "back": "← Volver a hoy",
            "updated": "Actualizado el", "empty": "Sin noticias relevantes hoy. Disfruta el silencio.",
            "ai": "Resúmenes generados con apoyo de IA y revisados por un humano. Fuentes citadas en cada ítem.",
-           "privacy": "No copiamos artículos: resumimos con nuestras palabras y enlazamos a la fuente original."},
+           "privacy": "No copiamos artículos: resumimos con nuestras palabras y enlazamos a la fuente original.",
+           "hl": "Destacados de Hoy", "hl_sub": "Desliza hacia los lados y mira lo que mueve al mundo."},
 }
 
 SYSTEM = """Eres el editor de Radar Global, un portal de noticias que combina
@@ -65,6 +70,27 @@ def chat(messages, json_mode=True):
                                "Content-Type": "application/json"})
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
+
+def send_telegram(sections):
+    if not TG_TOKEN or not TG_CHAT:
+        print("Telegram não configurado. Pulando envio.")
+        return
+    text = f"<b>📡 Radar Global — {TODAY}</b>\n\n"
+    for s in sections:
+        text += f"<b>{s['name']}</b>\n<i>{s['manchete']}</i>\n"
+        for item in s['itens'][:2]:
+            text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
+        text += "\n"
+    text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
+    
+    if len(text) > 4000: text = text[:4000] + "..."
+    
+    try:
+        requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                      json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+        print("Telegram enviado!")
+    except Exception as e:
+        print("Erro no Telegram:", e)
 
 def fetch_category(cat, seen):
     out = []
@@ -128,6 +154,23 @@ def translate(block, lang):
 
 def render(lang, date_iso, sections, updated):
     u = UI[lang]
+    
+    # 1. Construir Menu de Navegação
+    nav = "".join(f'<a href="#{s["slug"]}">{s["name"]}</a>' for s in sections)
+    
+    # 2. Construir Destaques (Carrossel)
+    highlights = ""
+    for s in sections:
+        if s.get("itens"):
+            item = s["itens"][0]
+            highlights += f'''
+            <a href="{html.escape(item["link"])}" target="_blank" class="hl-card" style="--cat:{s["color"]}">
+                <span class="hl-tag">{html.escape(s["name"])}</span>
+                <h3>{html.escape(s["manchete"])}</h3>
+                <p>{html.escape(s["por_que_importa"])}</p>
+            </a>'''
+    
+    # 3. Construir Grid Principal
     cards = []
     for s in sections:
         lis = "".join(
@@ -136,7 +179,7 @@ def render(lang, date_iso, sections, updated):
             + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "")
             + "</li>" for i in s["itens"])
         cards.append(
-            f'<article class="card" style="--cat:{s["color"]}">'
+            f'<article class="card" id="{s["slug"]}" style="--cat:{s["color"]}">'
             f'<span class="tag">{html.escape(s["name"])}</span>'
             f'<h2>{html.escape(s["manchete"])}</h2>'
             f'<p class="lead">{html.escape(s["resumo"])}</p>'
@@ -169,7 +212,25 @@ def render(lang, date_iso, sections, updated):
 <div class="meta"><span>{u['edition']} {date_iso} · {u['updated']} {updated} UTC</span>
 <span class="langs">{langs}</span></div>
 </div></header>
-<main><div class="wrap"><div class="grid">{''.join(cards)}</div></div></main>
+
+<!-- NOVO: Barra de Navegação -->
+<nav class="top-nav">
+  <div class="nav-scroll">
+    {nav}
+  </div>
+</nav>
+
+<!-- NOVO: Destaques Passando -->
+<section class="highlights">
+  <div class="wrap">
+    {highlights}
+  </div>
+</section>
+
+<main><div class="wrap">
+<div class="grid">{''.join(cards)}</div>
+</div></main>
+
 <footer class="site"><div class="wrap">
 <p>{u['ai']}<br>{u['privacy']}</p>
 <p><a href="{rel(lang, lang, 'archive.html')}">{u['archive']}</a> ·
@@ -229,6 +290,8 @@ def main():
         if not items: print("  sem itens, pulando."); continue
         print(f"  {len(items)} itens → resumindo")
         pt_sections.append(summarize(cat, items))
+
+    send_telegram(pt_sections)
 
     updated = NOW.strftime("%H:%M")
     for lang in LANGS:
