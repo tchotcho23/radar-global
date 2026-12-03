@@ -1,8 +1,8 @@
 name: Radar Global diário
 on:
   schedule:
-    - cron: "0 10 * * *"      # 07:00 no horário de Brasília
-  workflow_dispatch:           # permite rodar na mão pelo botão
+    - cron: "0 10,15,18,23 * * *"   # 07h, 12h, 15h e 20h (Horário de Brasília)
+  workflow_dispatch:                # Permite rodar na mão pelo botão
 permissions:
   contents: write
 jobs:
@@ -24,5 +24,6 @@ jobs:
           git config user.name "radar-bot"
           git config user.email "bot@users.noreply.github.com"
           git add docs
-          git commit -m "Radar Global $(date -u +%Y-%m-%d)" || echo "sem mudanças"
+          git commit -m "Radar Global $(date -u +%Y-%m-%d-%H:%M)" || echo "sem mudanças"
+          git pull --rebase
           git push
