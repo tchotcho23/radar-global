@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v6.1 - Blindado)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v6.2)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -61,7 +61,6 @@ def rel(cur, target, page):
     return f"../{target}/{page}"
 
 def safe_json(text):
-    """Limpa e converte o texto da IA em JSON com segurança"""
     text = text.strip()
     if text.startswith("```json"): text = text[7:]
     if text.startswith("```"): text = text[3:]
@@ -100,26 +99,42 @@ def send_telegram(sections):
     if sections and sections[0].get("blocos"):
         first_img = sections[0]["blocos"][0].get("image", "")
 
+    # Monta o texto cortando em 950 caracteres para não quebrar no limite do Telegram (1024)
     text = f"<b>📡 Radar Global — {TODAY}</b>\n\n"
     for s in sections:
         for idx, bloco in enumerate(s.get("blocos", [])):
             if idx == 0: text += f"<b>{s['name']}</b>\n"
             text += f"<i>{bloco['manchete']}</i>\n"
-            for item in bloco['itens'][:3]:
+            for item in bloco['itens'][:2]: # Mostra apenas 2 itens no Telegram
                 text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
             text += "\n"
     
     text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
-    if len(text) > 1024: text = text[:1020] + "..."
     
+    if len(text) > 950: 
+        text = text[:950]
+        if text.rfind("<") > text.rfind(">"):
+            text = text[:text.rfind("<")] + "..."
+
     try:
         if first_img:
-            requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
+            r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
                           json={"chat_id": TG_CHAT, "photo": first_img, "caption": text, "parse_mode": "HTML"}, timeout=30)
+            
+            # Se falhar a foto (ex: erro de formatação no texto), tenta enviar só o texto
+            if r.status_code != 200:
+                print("Erro ao enviar foto, tentando apenas texto. Detalhe:", r.text)
+                r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                              json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
         else:
-            requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+            r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
                           json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
-        print("Telegram enviado!")
+
+        if r.status_code == 200:
+            print("Telegram enviado com sucesso!")
+        else:
+            print(f"Falha no Telegram: {r.status_code} - {r.text}")
+            
     except Exception as e:
         print("Erro no Telegram:", e)
 
