@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v2 + Unsplash)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v3)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -27,22 +27,22 @@ LANGS = {
 UI = {
     "pt": {"tagline": "O mundo em perspectiva.", "why": "Por que importa:",
            "archive": "Arquivo", "about": "Sobre", "feed": "Feed RSS", "edition": "Edição de",
-           "back": "← Voltar para hoje", "updated": "Atualizado em", "empty": "Sem notícias relevantes hoje. Aproveite o silêncio.",
+           "back": "← Voltar para hoje", "updated": "Atualizado em", "empty": "Sem notícias relevantes hoje.",
            "ai": "Resumos gerados com apoio de IA e revisados por humano. Fontes citadas em cada item.",
            "privacy": "Não copiamos matérias: resumimos com nossas palavras e linkamos a fonte original.",
-           "hl": "Destaques de Hoje", "read_more": "Ler mais"},
+           "hl": "Destaques de Hoje", "read_more": "Ler mais", "explore": "Explore as Editorias"},
     "en": {"tagline": "The world in perspective.", "why": "Why it matters:",
            "archive": "Archive", "about": "About", "feed": "RSS Feed", "edition": "Edition of",
-           "back": "← Back to today", "updated": "Updated on", "empty": "No relevant news today. Enjoy the silence.",
+           "back": "← Back to today", "updated": "Updated on", "empty": "No relevant news today.",
            "ai": "Summaries generated with AI support and reviewed by a human. Sources cited in every item.",
            "privacy": "We don't copy articles: we summarise in our own words and link to the original source.",
-           "hl": "Today's Highlights", "read_more": "Read more"},
+           "hl": "Today's Highlights", "read_more": "Read more", "explore": "Explore Categories"},
     "es": {"tagline": "El mundo en perspectiva.", "why": "Por qué importa:",
            "archive": "Archivo", "about": "Acerca de", "feed": "Feed RSS", "edition": "Edición del",
-           "back": "← Volver a hoy", "updated": "Actualizado el", "empty": "Sin noticias relevantes hoy. Disfruta el silencio.",
+           "back": "← Volver a hoy", "updated": "Actualizado el", "empty": "Sin noticias relevantes hoy.",
            "ai": "Resúmenes generados con apoyo de IA y revisados por un humano. Fuentes citadas en cada ítem.",
            "privacy": "No copiamos artículos: resumimos con nuestras palabras y enlazamos a la fuente original.",
-           "hl": "Destacados de Hoy", "read_more": "Leer más"},
+           "hl": "Destacados de Hoy", "read_more": "Leer más", "explore": "Explorar Categorías"},
 }
 
 SYSTEM = """Eres el editor de Radar Global, un portal de noticias que combina
@@ -95,7 +95,7 @@ def send_telegram(sections):
         text += "\n"
     text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
     
-    if len(text) > 1024: text = text[:1020] + "..." # Limite do Telegram para legendas
+    if len(text) > 1024: text = text[:1020] + "..."
     
     try:
         if first_img:
@@ -152,7 +152,6 @@ Use apenas as notícias listadas. Não invente links."""
         if isinstance(i, int) and 0 <= i < len(items):
             final.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
     
-    # Busca imagem usando o nome da editoria + termo em inglês para facilitar o Unsplash
     search_term = cat["name"]
     if cat["slug"] == "brasil": search_term = "brazil"
     elif cat["slug"] == "economia": search_term = "economy"
@@ -204,26 +203,25 @@ def render_home(lang, date_iso, sections, updated):
             </div>
         </a>'''
     
-    cards = []
+    # Criação dos botões limpos para as editorias na Home
+    explore_cards = []
     for s in sections:
-        lis = "".join(
-            f'<li><a href="{html.escape(i["link"])}" target="_blank" rel="noopener">{html.escape(i["titulo"])}</a><span class="src">{html.escape(i["source"])}</span>' + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "") + "</li>" for i in s["itens"][:3])
-        img_tag = f'<img src="{s["image"]}" alt="{s["name"]}">' if s.get("image") else ""
-        cards.append(
-            f'<article class="card" style="--cat:{s["color"]}">'
-            f'{img_tag}<div class="card-content"><span class="tag">{s["name"]}</span>'
-            f'<h2>{html.escape(s["manchete"])}</h2>'
-            f'<p class="lead">{html.escape(s["resumo"])}</p>'
-            f'<ul class="items">{lis}</ul>'
-            f'<p style="margin-top:15px"><a href="{rel(lang, lang, s["slug"] + ".html")}" style="color:var(--mustard);font-weight:700;text-decoration:none">{u["read_more"]} →</a></p>'
-            f'</div></article>')
+        explore_cards.append(
+            f'<a href="{rel(lang, lang, s["slug"] + ".html")}" style="background:#fff;border:1px solid var(--line);border-top:4px solid {s["color"]};border-radius:12px;padding:20px;text-decoration:none;color:var(--ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-family:Fraunces,Georgia,serif;font-size:18px;box-shadow:0 2px 8px rgba(0,0,0,.04);transition:.2s" onmouseover="this.style.transform=\'translateY(-2px)\'" onmouseout="this.style.transform=\'none\'">'
+            f'{s["name"]}</a>'
+        )
     
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Radar Global — {date_iso}</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
     {get_header(lang, date_iso, updated)}
     {get_nav(lang, sections)}
     <section class="highlights"><div class="wrap">{highlights}</div></section>
-    <main><div class="wrap"><div class="grid">{''.join(cards)}</div></div></main>
+    <main><div class="wrap">
+        <h2 style="font-family:Fraunces,serif;font-size:24px;margin:20px 0 20px 0;text-align:center">{u['explore']}</h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 200px),1fr));gap:16px">
+            {''.join(explore_cards)}
+        </div>
+    </div></main>
     <footer class="site"><div class="wrap"><p>{u['ai']}<br>{u['privacy']}</p>
     <p><a href="{rel(lang, lang, 'archive.html')}">{u['archive']}</a> · <a href="{rel(lang, lang, 'about.html')}">{u['about']}</a></p></div></footer></body></html>"""
 
@@ -300,10 +298,12 @@ def main():
         sections = pt_sections if lang == "pt" else [translate(s, lang) for s in pt_sections]
         folder = DOCS if lang == "pt" else DOCS / lang
         
+        # Home (Agora só com destaques e botões)
         home_page = render_home(lang, TODAY, sections, updated)
         (folder / "index.html").write_text(home_page, encoding="utf-8")
         (folder / f"{TODAY}.html").write_text(home_page, encoding="utf-8")
         
+        # Páginas de Categoria (Com a notícia completa)
         for s in sections:
             cat_page = render_category(lang, TODAY, s, updated)
             (folder / f"{s['slug']}.html").write_text(cat_page, encoding="utf-8")
