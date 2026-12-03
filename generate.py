@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v4)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v5)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -68,25 +68,24 @@ def chat(messages, json_mode=True):
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
-def get_image(query):
-    if not UNSPLASH_KEY: return ""
+def get_images(query, count=2):
+    if not UNSPLASH_KEY: return []
     try:
         headers = {"Authorization": f"Client-ID {UNSPLASH_KEY}"}
-        url = f"https://api.unsplash.com/search/photos?query={query}&per_page=1&orientation=landscape"
+        url = f"https://api.unsplash.com/search/photos?query={query}&per_page={count}&orientation=landscape"
         r = requests.get(url, headers=headers, timeout=10)
         data = r.json()
-        if "results" in data and len(data["results"]) > 0:
-            return data["results"][0]["urls"]["regular"]
+        if "results" in data:
+            return [p["urls"]["regular"] for p in data["results"]]
     except Exception as e:
         print("Erro Unsplash:", e)
-    return ""
+    return []
 
 def send_telegram(sections):
     if not TG_TOKEN or not TG_CHAT:
         print("Telegram não configurado.")
         return
     
-    # Pega a imagem do primeiro bloco da primeira editoria
     first_img = ""
     if sections and sections[0].get("blocos"):
         first_img = sections[0]["blocos"][0].get("image", "")
@@ -96,7 +95,7 @@ def send_telegram(sections):
         for idx, bloco in enumerate(s.get("blocos", [])):
             if idx == 0: text += f"<b>{s['name']}</b>\n"
             text += f"<i>{bloco['manchete']}</i>\n"
-            for item in bloco['itens'][:3]: # Apenas 3 itens para não estourar o limite
+            for item in bloco['itens'][:3]:
                 text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
             text += "\n"
     
@@ -116,7 +115,6 @@ def send_telegram(sections):
 
 def fetch_category(cat, seen):
     out = []
-    # A MÁGICA DA DIVERSIDADE: Pega apenas 1 notícia de cada site até completar MAX_ITEMS
     for url in cat["feeds"]:
         if len(out) >= MAX_ITEMS: break
         try:
@@ -141,7 +139,7 @@ def fetch_category(cat, seen):
                 
             seen.add(k)
             out.append({"title": title, "link": link, "source": src[:40]})
-            break # Pula para o próximo site imediatamente!
+            break # Pega 1 de cada feed e passa para o próximo
             
     return out
 
@@ -174,7 +172,8 @@ Exemplo de estrutura:
     elif cat["slug"] == "america-latina": search_term = "latin america"
     elif cat["slug"] == "mundo": search_term = "world"
     
-    img = get_image(search_term)
+    # Busca 2 imagens diferentes
+    imgs = get_images(search_term, count=2)
     
     blocos_render = []
     for b in data.get("blocos", []):
@@ -185,12 +184,16 @@ Exemplo de estrutura:
                 final_itens.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
         
         if final_itens:
+            # Distribui as imagens: primeiro bloco pega a imagem 0, segundo bloco pega a imagem 1
+            idx_img = len(blocos_render)
+            img_url = imgs[idx_img] if idx_img < len(imgs) else (imgs[0] if imgs else "")
+
             blocos_render.append({
                 "manchete": b.get("manchete", items[0]["title"]),
                 "resumo": b.get("resumo", ""),
                 "por_que_importa": b.get("por_que_importa", ""),
                 "itens": final_itens,
-                "image": img # Usa a mesma imagem da categoria para os dois blocos
+                "image": img_url 
             })
 
     return {"slug": cat["slug"], "name": cat["name"], "color": cat["color"], "blocos": blocos_render}
@@ -221,7 +224,7 @@ def render_home(lang, date_iso, sections, updated):
     highlights = ""
     for s in sections:
         if s.get("blocos"):
-            b = s["blocos"][0] # Pega o primeiro bloco para o destaque
+            b = s["blocos"][0] 
             img_tag = f'<img src="{b["image"]}" alt="{s["name"]}">' if b.get("image") else ""
             highlights += f'''
             <a href="{rel(lang, lang, s["slug"] + ".html")}" class="hl-card" style="--cat:{s["color"]}">
@@ -258,7 +261,6 @@ def render_category(lang, date_iso, section, updated):
     u = UI[lang]
     cards_html = ""
     
-    # Renderiza os dois blocos (cards) da editoria
     for b in section.get("blocos", []):
         lis = "".join(
             f'<li><a href="{html.escape(i["link"])}" target="_blank" rel="noopener">{html.escape(i["titulo"])}</a><span class="src">{html.escape(i["source"])}</span>' + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "") + "</li>" for i in b["itens"])
