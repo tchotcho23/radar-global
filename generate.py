@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v6)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v6.1 - Blindado)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -60,24 +60,33 @@ def rel(cur, target, page):
     if target == "pt": return f"../{page}"
     return f"../{target}/{page}"
 
+def safe_json(text):
+    """Limpa e converte o texto da IA em JSON com segurança"""
+    text = text.strip()
+    if text.startswith("```json"): text = text[7:]
+    if text.startswith("```"): text = text[3:]
+    if text.endswith("```"): text = text[:-3]
+    return json.loads(text.strip())
+
 def chat(messages, json_mode=True):
     body = {"model": MODEL, "messages": messages, "temperature": 0.4}
     if json_mode: body["response_format"] = {"type": "json_object"}
     r = requests.post(API_URL, timeout=180, json=body,
                       headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"})
-    r.raise_for_status()
+    if r.status_code != 200:
+        print("ERRO NA API DEEPSEEK:", r.text)
+        r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
 def get_image(keyword):
     if not UNSPLASH_KEY: return ""
     try:
         headers = {"Authorization": f"Client-ID {UNSPLASH_KEY}"}
-        # Busca 1 imagem com base na palavra-chave específica gerada pela IA
         url = f"https://api.unsplash.com/search/photos?query={keyword}&per_page=1&orientation=landscape"
         r = requests.get(url, headers=headers, timeout=10)
         data = r.json()
         if "results" in data and len(data["results"]) > 0:
-            return data["results"][0]["urls"]["regular"]
+            return data["results"][0].get("urls", {}).get("regular", "")
     except Exception as e:
         print("Erro Unsplash:", e)
     return ""
@@ -157,24 +166,23 @@ Produza um JSON com a chave "blocos", contendo uma lista de 2 objetos, cada um c
 - "manchete": até 90 caracteres, informativa, pode ter ironia leve;
 - "resumo": 3 a 4 frases objetivas;
 - "por_que_importa": 1 frase curta;
-- "keyword": 1 a 3 palavras em INGLÊS que representem visualmente este bloco de notícias para buscar uma foto no Unsplash (ex: "brazil election", "football stadium", "stock market").
-- "itens": 3 objetos {{"idx": número, "titulo": reescrito em até 70 caracteres, "comentario": 1 frase}}.
+- "keyword": 1 a 3 palavras em INGLÊS que representem visualmente este bloco de notícias (ex: brazil election, football stadium, stock market).
+- "itens": 3 objetos com as chaves "idx" (número), "titulo" (até 70 caracteres) e "comentario" (1 frase).
 
 Exemplo de estrutura:
-{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "elections", "itens": [{{"idx": 0, ...}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "economy", "itens": [{{"idx": 3, ...}}, ...]}}]}}
+{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "elections", "itens": [{{"idx": 0, "titulo": "...", "comentario": "..."}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "economy", "itens": [{{"idx": 3, "titulo": "...", "comentario": "..."}}, ...]}}]}}
 """
-    data = json.loads(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
+    data = safe_json(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
     
     blocos_render = []
-    for b in data.get("blocos", []):
+    for b in (data.get("blocos") or []):
         final_itens = []
-        for it in b.get("itens", []):
+        for it in (b.get("itens") or []):
             i = it.get("idx")
             if isinstance(i, int) and 0 <= i < len(items):
                 final_itens.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
         
         if final_itens:
-            # Usa a palavra-chave gerada pela IA para buscar a foto exata
             kw = b.get("keyword", cat["name"])
             img_url = get_image(kw)
 
@@ -190,7 +198,7 @@ Exemplo de estrutura:
 
 def translate(block, lang):
     user = (f"Traduza para {LANGS[lang]['target']} o JSON abaixo. Mantenha exatamente as mesmas chaves e estrutura. Traduza os valores textuais. Não altere links, cores ou a chave 'image'.\n\n" + json.dumps(block, ensure_ascii=False))
-    return json.loads(chat([{"role": "system", "content": "Você é um tradutor jornalístico preciso."}, {"role": "user", "content": user}]))
+    return safe_json(chat([{"role": "system", "content": "Você é um tradutor jornalístico preciso."}, {"role": "user", "content": user}]))
 
 def get_header(lang, date_iso, updated):
     u = UI[lang]
@@ -318,16 +326,24 @@ def main():
     seen, pt_sections = set(), []
     for cat in cats:
         print(f"Coletando {cat['name']}...")
-        items = fetch_category(cat, seen)
-        if not items: continue
-        print(f"  {len(items)} itens coletados.")
-        pt_sections.append(summarize(cat, items))
+        try:
+            items = fetch_category(cat, seen)
+            if not items: continue
+            print(f"  {len(items)} itens coletados.")
+            pt_sections.append(summarize(cat, items))
+        except Exception as e:
+            print(f"  ERRO ao processar {cat['name']}: {e}")
 
     send_telegram(pt_sections)
 
     updated = NOW.strftime("%H:%M")
     for lang in LANGS:
-        sections = pt_sections if lang == "pt" else [translate(s, lang) for s in pt_sections]
+        try:
+            sections = pt_sections if lang == "pt" else [translate(s, lang) for s in pt_sections]
+        except Exception as e:
+            print(f"  ERRO ao traduzir para {lang}: {e}. Usando fallback PT.")
+            sections = pt_sections
+
         folder = DOCS if lang == "pt" else DOCS / lang
         
         home_page = render_home(lang, TODAY, sections, updated)
