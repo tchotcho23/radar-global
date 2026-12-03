@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v3)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v4)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -16,7 +16,7 @@ API_URL = "https://api.deepseek.com/chat/completions"
 
 NOW = datetime.datetime.now(datetime.timezone.utc)
 TODAY = NOW.date().isoformat()
-MAX_ITEMS, WINDOW_H = 5, 36
+MAX_ITEMS, WINDOW_H = 6, 36
 
 LANGS = {
     "pt": {"label": "Português", "dir": "",      "locale": "pt_BR", "target": "português do Brasil"},
@@ -86,15 +86,21 @@ def send_telegram(sections):
         print("Telegram não configurado.")
         return
     
-    first_img = sections[0].get("image", "") if sections else ""
+    # Pega a imagem do primeiro bloco da primeira editoria
+    first_img = ""
+    if sections and sections[0].get("blocos"):
+        first_img = sections[0]["blocos"][0].get("image", "")
+
     text = f"<b>📡 Radar Global — {TODAY}</b>\n\n"
     for s in sections:
-        text += f"<b>{s['name']}</b>\n<i>{s['manchete']}</i>\n"
-        for item in s['itens'][:2]:
-            text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
-        text += "\n"
-    text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
+        for idx, bloco in enumerate(s.get("blocos", [])):
+            if idx == 0: text += f"<b>{s['name']}</b>\n"
+            text += f"<i>{bloco['manchete']}</i>\n"
+            for item in bloco['itens'][:3]: # Apenas 3 itens para não estourar o limite
+                text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
+            text += "\n"
     
+    text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
     if len(text) > 1024: text = text[:1020] + "..."
     
     try:
@@ -110,26 +116,33 @@ def send_telegram(sections):
 
 def fetch_category(cat, seen):
     out = []
+    # A MÁGICA DA DIVERSIDADE: Pega apenas 1 notícia de cada site até completar MAX_ITEMS
     for url in cat["feeds"]:
         if len(out) >= MAX_ITEMS: break
         try:
             feed = feedparser.parse(url, agent="RadarGlobalBot/1.0")
         except Exception as e:
             print("  feed falhou:", url, e); continue
+            
         src = feed.feed.get("title") or url.split("/")[2]
-        for e in feed.entries[:12]:
+        
+        for e in feed.entries[:5]:
             link = (getattr(e, "link", "") or "").strip()
             title = re.sub(r"\s+", " ", getattr(e, "title", "") or "").strip()
             if not link or not title: continue
+            
             k = norm(title)[:80]
             if k in seen: continue
+            
             pub = getattr(e, "published_parsed", None)
             if pub:
                 dt = datetime.datetime(*pub[:6], tzinfo=datetime.timezone.utc)
                 if (NOW - dt).total_seconds() > WINDOW_H * 3600: continue
+                
             seen.add(k)
             out.append({"title": title, "link": link, "source": src[:40]})
-            if len(out) >= MAX_ITEMS: break
+            break # Pula para o próximo site imediatamente!
+            
     return out
 
 def summarize(cat, items):
@@ -139,18 +152,18 @@ Data: {TODAY}
 Notícias coletadas (numeradas):
 {listing}
 
-Produza um bloco editorial em português do Brasil, em JSON, com:
+Sua tarefa é criar DOIS blocos de resumo distintos (Manchete 1 e Manchete 2).
+Agrupe as notícias de forma que cada bloco tenha 3 itens de fontes diferentes (se possível).
+Produza um JSON com a chave "blocos", contendo uma lista de 2 objetos, cada um com:
 - "manchete": até 90 caracteres, informativa, pode ter ironia leve;
-- "resumo": 3 a 4 frases objetivas sobre o que aconteceu;
+- "resumo": 3 a 4 frases objetivas;
 - "por_que_importa": 1 frase curta;
-- "itens": no máximo 4 objetos {{"idx": número, "titulo": reescrito em até 70 caracteres, "comentario": 1 frase}}.
-Use apenas as notícias listadas. Não invente links."""
+- "itens": 3 objetos {{"idx": número, "titulo": reescrito em até 70 caracteres, "comentario": 1 frase}}.
+
+Exemplo de estrutura:
+{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "itens": [{{"idx": 0, ...}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "itens": [{{"idx": 3, ...}}, ...]}}]}}
+"""
     data = json.loads(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
-    final = []
-    for it in data.get("itens", [])[:4]:
-        i = it.get("idx")
-        if isinstance(i, int) and 0 <= i < len(items):
-            final.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
     
     search_term = cat["name"]
     if cat["slug"] == "brasil": search_term = "brazil"
@@ -163,9 +176,24 @@ Use apenas as notícias listadas. Não invente links."""
     
     img = get_image(search_term)
     
-    return {"slug": cat["slug"], "name": cat["name"], "color": cat["color"],
-            "manchete": data.get("manchete", items[0]["title"]), "resumo": data.get("resumo", ""),
-            "por_que_importa": data.get("por_que_importa", ""), "itens": final, "image": img}
+    blocos_render = []
+    for b in data.get("blocos", []):
+        final_itens = []
+        for it in b.get("itens", []):
+            i = it.get("idx")
+            if isinstance(i, int) and 0 <= i < len(items):
+                final_itens.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
+        
+        if final_itens:
+            blocos_render.append({
+                "manchete": b.get("manchete", items[0]["title"]),
+                "resumo": b.get("resumo", ""),
+                "por_que_importa": b.get("por_que_importa", ""),
+                "itens": final_itens,
+                "image": img # Usa a mesma imagem da categoria para os dois blocos
+            })
+
+    return {"slug": cat["slug"], "name": cat["name"], "color": cat["color"], "blocos": blocos_render}
 
 def translate(block, lang):
     user = (f"Traduza para {LANGS[lang]['target']} o JSON abaixo. Mantenha exatamente as mesmas chaves e estrutura. Traduza os valores textuais. Não altere links, cores ou a chave 'image'.\n\n" + json.dumps(block, ensure_ascii=False))
@@ -192,18 +220,19 @@ def render_home(lang, date_iso, sections, updated):
     u = UI[lang]
     highlights = ""
     for s in sections:
-        img_tag = f'<img src="{s["image"]}" alt="{s["name"]}">' if s.get("image") else ""
-        highlights += f'''
-        <a href="{rel(lang, lang, s["slug"] + ".html")}" class="hl-card" style="--cat:{s["color"]}">
-            {img_tag}
-            <div class="hl-content">
-                <span class="hl-tag">{s["name"]}</span>
-                <h3>{s["manchete"]}</h3>
-                <p>{s["por_que_importa"]}</p>
-            </div>
-        </a>'''
+        if s.get("blocos"):
+            b = s["blocos"][0] # Pega o primeiro bloco para o destaque
+            img_tag = f'<img src="{b["image"]}" alt="{s["name"]}">' if b.get("image") else ""
+            highlights += f'''
+            <a href="{rel(lang, lang, s["slug"] + ".html")}" class="hl-card" style="--cat:{s["color"]}">
+                {img_tag}
+                <div class="hl-content">
+                    <span class="hl-tag">{s["name"]}</span>
+                    <h3>{b["manchete"]}</h3>
+                    <p>{b["por_que_importa"]}</p>
+                </div>
+            </a>'''
     
-    # Criação dos botões limpos para as editorias na Home
     explore_cards = []
     for s in sections:
         explore_cards.append(
@@ -227,25 +256,32 @@ def render_home(lang, date_iso, sections, updated):
 
 def render_category(lang, date_iso, section, updated):
     u = UI[lang]
-    lis = "".join(
-        f'<li><a href="{html.escape(i["link"])}" target="_blank" rel="noopener">{html.escape(i["titulo"])}</a><span class="src">{html.escape(i["source"])}</span>' + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "") + "</li>" for i in section["itens"])
-    img_tag = f'<img src="{section["image"]}" alt="{section["name"]}">' if section.get("image") else ""
+    cards_html = ""
     
+    # Renderiza os dois blocos (cards) da editoria
+    for b in section.get("blocos", []):
+        lis = "".join(
+            f'<li><a href="{html.escape(i["link"])}" target="_blank" rel="noopener">{html.escape(i["titulo"])}</a><span class="src">{html.escape(i["source"])}</span>' + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "") + "</li>" for i in b["itens"])
+        img_tag = f'<img src="{b["image"]}" alt="{section["name"]}">' if b.get("image") else ""
+        
+        cards_html += f"""
+        <article class="card" style="--cat:{section['color']};margin-bottom:22px">
+            {img_tag}
+            <div class="card-content">
+                <span class="tag">{section['name']}</span>
+                <h2>{html.escape(b['manchete'])}</h2>
+                <p class="lead">{html.escape(b['resumo'])}</p>
+                <p class="why"><strong>{u['why']}</strong> {html.escape(b['por_que_importa'])}</p>
+                <ul class="items">{lis}</ul>
+            </div>
+        </article>"""
+
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{section['name']} — Radar Global</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
     {get_header(lang, date_iso, updated)}
     {get_nav(lang, [section])}
     <main><div class="wrap" style="max-width:800px">
-    <article class="card" style="--cat:{section['color']}">
-        {img_tag}
-        <div class="card-content">
-            <span class="tag">{section['name']}</span>
-            <h2>{html.escape(section['manchete'])}</h2>
-            <p class="lead">{html.escape(section['resumo'])}</p>
-            <p class="why"><strong>{u['why']}</strong> {html.escape(section['por_que_importa'])}</p>
-            <ul class="items">{lis}</ul>
-        </div>
-    </article>
+    {cards_html}
     <p style="margin-top:20px"><a href="{rel(lang, lang, 'index.html')}">{u['back']}</a></p>
     </div></main>
     <footer class="site"><div class="wrap"><p>{u['ai']}</p></div></footer></body></html>"""
@@ -267,9 +303,12 @@ def render_static(lang, page, date_iso):
 
 def write_feed(lang, sections, date_iso):
     u = UI[lang]
-    items = "".join(
-        f"<item><title>{html.escape(s['manchete'])}</title><link>{SITE_URL}/{rel(lang, lang, date_iso + '.html')}</link>"
-        f"<guid isPermaLink=\"false\">{lang}-{date_iso}-{s['slug']}</guid><description>{html.escape(s['resumo'])}</description><category>{html.escape(s['name'])}</category></item>" for s in sections)
+    items = ""
+    for s in sections:
+        for b in s.get("blocos", []):
+            items += f"<item><title>{html.escape(b['manchete'])}</title><link>{SITE_URL}/{rel(lang, lang, date_iso + '.html')}</link>"
+            items += f"<guid isPermaLink=\"false\">{lang}-{date_iso}-{s['slug']}-{norm(b['manchete'])[:10]}</guid><description>{html.escape(b['resumo'])}</description><category>{html.escape(s['name'])}</category></item>"
+            
     xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Radar Global ({lang})</title>'
            f'<link>{SITE_URL}/{rel(lang, lang, "index.html")}</link><description>{html.escape(u["tagline"])}</description>'
            f'<language>{LANGS[lang]["locale"]}</language>{items}</channel></rss>')
@@ -289,6 +328,7 @@ def main():
         print(f"Coletando {cat['name']}...")
         items = fetch_category(cat, seen)
         if not items: continue
+        print(f"  {len(items)} itens coletados.")
         pt_sections.append(summarize(cat, items))
 
     send_telegram(pt_sections)
@@ -298,12 +338,10 @@ def main():
         sections = pt_sections if lang == "pt" else [translate(s, lang) for s in pt_sections]
         folder = DOCS if lang == "pt" else DOCS / lang
         
-        # Home (Agora só com destaques e botões)
         home_page = render_home(lang, TODAY, sections, updated)
         (folder / "index.html").write_text(home_page, encoding="utf-8")
         (folder / f"{TODAY}.html").write_text(home_page, encoding="utf-8")
         
-        # Páginas de Categoria (Com a notícia completa)
         for s in sections:
             cat_page = render_category(lang, TODAY, s, updated)
             (folder / f"{s['slug']}.html").write_text(cat_page, encoding="utf-8")
