@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v5)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v6)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -68,18 +68,19 @@ def chat(messages, json_mode=True):
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 
-def get_images(query, count=2):
-    if not UNSPLASH_KEY: return []
+def get_image(keyword):
+    if not UNSPLASH_KEY: return ""
     try:
         headers = {"Authorization": f"Client-ID {UNSPLASH_KEY}"}
-        url = f"https://api.unsplash.com/search/photos?query={query}&per_page={count}&orientation=landscape"
+        # Busca 1 imagem com base na palavra-chave específica gerada pela IA
+        url = f"https://api.unsplash.com/search/photos?query={keyword}&per_page=1&orientation=landscape"
         r = requests.get(url, headers=headers, timeout=10)
         data = r.json()
-        if "results" in data:
-            return [p["urls"]["regular"] for p in data["results"]]
+        if "results" in data and len(data["results"]) > 0:
+            return data["results"][0]["urls"]["regular"]
     except Exception as e:
         print("Erro Unsplash:", e)
-    return []
+    return ""
 
 def send_telegram(sections):
     if not TG_TOKEN or not TG_CHAT:
@@ -139,7 +140,7 @@ def fetch_category(cat, seen):
                 
             seen.add(k)
             out.append({"title": title, "link": link, "source": src[:40]})
-            break # Pega 1 de cada feed e passa para o próximo
+            break
             
     return out
 
@@ -156,24 +157,13 @@ Produza um JSON com a chave "blocos", contendo uma lista de 2 objetos, cada um c
 - "manchete": até 90 caracteres, informativa, pode ter ironia leve;
 - "resumo": 3 a 4 frases objetivas;
 - "por_que_importa": 1 frase curta;
+- "keyword": 1 a 3 palavras em INGLÊS que representem visualmente este bloco de notícias para buscar uma foto no Unsplash (ex: "brazil election", "football stadium", "stock market").
 - "itens": 3 objetos {{"idx": número, "titulo": reescrito em até 70 caracteres, "comentario": 1 frase}}.
 
 Exemplo de estrutura:
-{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "itens": [{{"idx": 0, ...}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "itens": [{{"idx": 3, ...}}, ...]}}]}}
+{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "elections", "itens": [{{"idx": 0, ...}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "economy", "itens": [{{"idx": 3, ...}}, ...]}}]}}
 """
     data = json.loads(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
-    
-    search_term = cat["name"]
-    if cat["slug"] == "brasil": search_term = "brazil"
-    elif cat["slug"] == "economia": search_term = "economy"
-    elif cat["slug"] == "geopolitica": search_term = "world politics"
-    elif cat["slug"] == "esportes": search_term = "sports"
-    elif cat["slug"] == "cultura": search_term = "culture art"
-    elif cat["slug"] == "america-latina": search_term = "latin america"
-    elif cat["slug"] == "mundo": search_term = "world"
-    
-    # Busca 2 imagens diferentes
-    imgs = get_images(search_term, count=2)
     
     blocos_render = []
     for b in data.get("blocos", []):
@@ -184,9 +174,9 @@ Exemplo de estrutura:
                 final_itens.append({"titulo": it.get("titulo", items[i]["title"]), "comentario": it.get("comentario", ""), "link": items[i]["link"], "source": items[i]["source"]})
         
         if final_itens:
-            # Distribui as imagens: primeiro bloco pega a imagem 0, segundo bloco pega a imagem 1
-            idx_img = len(blocos_render)
-            img_url = imgs[idx_img] if idx_img < len(imgs) else (imgs[0] if imgs else "")
+            # Usa a palavra-chave gerada pela IA para buscar a foto exata
+            kw = b.get("keyword", cat["name"])
+            img_url = get_image(kw)
 
             blocos_render.append({
                 "manchete": b.get("manchete", items[0]["title"]),
