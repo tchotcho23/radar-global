@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v6.2)."""
+"""Radar Global — panorama diário multilíngue (Layout Notícias v7.0)."""
 import os, re, json, html, datetime
 from pathlib import Path
 import feedparser, requests
@@ -68,7 +68,7 @@ def safe_json(text):
     return json.loads(text.strip())
 
 def chat(messages, json_mode=True):
-    body = {"model": MODEL, "messages": messages, "temperature": 0.4}
+    body = {"model": MODEL, "messages": messages, "temperature": 0.3}
     if json_mode: body["response_format"] = {"type": "json_object"}
     r = requests.post(API_URL, timeout=180, json=body,
                       headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"})
@@ -95,46 +95,41 @@ def send_telegram(sections):
         print("Telegram não configurado.")
         return
     
+    # Filtra apenas Brasil, Geopolítica e Cultura
+    target_slugs = ["brasil", "geopolitica", "cultura"]
     first_img = ""
-    if sections and sections[0].get("blocos"):
-        first_img = sections[0]["blocos"][0].get("image", "")
-
-    # Monta o texto cortando em 950 caracteres para não quebrar no limite do Telegram (1024)
+    
     text = f"<b>📡 Radar Global — {TODAY}</b>\n\n"
     for s in sections:
-        for idx, bloco in enumerate(s.get("blocos", [])):
-            if idx == 0: text += f"<b>{s['name']}</b>\n"
-            text += f"<i>{bloco['manchete']}</i>\n"
-            for item in bloco['itens'][:2]: # Mostra apenas 2 itens no Telegram
-                text += f"• <a href='{item['link']}'>{item['titulo']}</a>\n"
-            text += "\n"
+        if s["slug"] not in target_slugs: continue
+        if s.get("blocos"):
+            b = s["blocos"][0] # Pega a primeira manchete da editoria
+            if not first_img and b.get("image"):
+                first_img = b["image"]
+            
+            text += f"<b>{s['name']}</b>\n"
+            text += f"<i>{b['manchete']}</i>\n"
+            
+            # Resumo curto para não estourar o limite
+            resumo = b.get('resumo', '')
+            if len(resumo) > 200: resumo = resumo[:197] + "..."
+            text += f"{resumo}\n\n"
     
     text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
+    if len(text) > 1024: text = text[:1020] + "..."
     
-    if len(text) > 950: 
-        text = text[:950]
-        if text.rfind("<") > text.rfind(">"):
-            text = text[:text.rfind("<")] + "..."
-
     try:
         if first_img:
             r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
                           json={"chat_id": TG_CHAT, "photo": first_img, "caption": text, "parse_mode": "HTML"}, timeout=30)
-            
-            # Se falhar a foto (ex: erro de formatação no texto), tenta enviar só o texto
             if r.status_code != 200:
-                print("Erro ao enviar foto, tentando apenas texto. Detalhe:", r.text)
-                r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-                              json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
+                print("Erro ao enviar foto, tentando texto. Detalhe:", r.text)
+                requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                          json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}, timeout=30)
         else:
-            r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
-                          json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=30)
-
-        if r.status_code == 200:
-            print("Telegram enviado com sucesso!")
-        else:
-            print(f"Falha no Telegram: {r.status_code} - {r.text}")
-            
+            requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
+                          json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}, timeout=30)
+        print("Telegram enviado!")
     except Exception as e:
         print("Erro no Telegram:", e)
 
@@ -148,7 +143,6 @@ def fetch_category(cat, seen):
             print("  feed falhou:", url, e); continue
             
         src = feed.feed.get("title") or url.split("/")[2]
-        
         for e in feed.entries[:5]:
             link = (getattr(e, "link", "") or "").strip()
             title = re.sub(r"\s+", " ", getattr(e, "title", "") or "").strip()
@@ -165,29 +159,29 @@ def fetch_category(cat, seen):
             seen.add(k)
             out.append({"title": title, "link": link, "source": src[:40]})
             break
-            
     return out
 
 def summarize(cat, items):
     listing = "\n".join(f"[{i}] {it['title']} — {it['source']}" for i, it in enumerate(items))
     user = f"""Categoria: {cat['name']}
 Data: {TODAY}
-Notícias coletadas (numeradas):
+Notícias coletadas:
 {listing}
 
-Sua tarefa é criar DOIS blocos de resumo distintos (Manchete 1 e Manchete 2).
-Agrupe as notícias de forma que cada bloco tenha 3 itens de fontes diferentes (se possível).
-Produza um JSON com a chave "blocos", contendo uma lista de 2 objetos, cada um com:
-- "manchete": até 90 caracteres, informativa, pode ter ironia leve;
-- "resumo": 3 a 4 frases objetivas;
-- "por_que_importa": 1 frase curta;
-- "keyword": 1 a 3 palavras em INGLÊS que representem visualmente este bloco de notícias (ex: brazil election, football stadium, stock market).
-- "itens": 3 objetos com as chaves "idx" (número), "titulo" (até 70 caracteres) e "comentario" (1 frase).
-
-Exemplo de estrutura:
-{{"blocos": [{{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "elections", "itens": [{{"idx": 0, "titulo": "...", "comentario": "..."}}, ...]}}, {{"manchete": "...", "resumo": "...", "por_que_importa": "...", "keyword": "economy", "itens": [{{"idx": 3, "titulo": "...", "comentario": "..."}}, ...]}}]}}
+Crie DOIS blocos de resumo. Agrupe as notícias para cada bloco ter 3 itens de fontes diferentes.
+Produza um JSON com a chave "blocos" (lista de 2 objetos), cada um com:
+- "manchete" (até 90 caracteres);
+- "resumo" (3 frases);
+- "por_que_importa" (1 frase curta);
+- "keyword" (1-3 palavras em INGLÊS para buscar foto no Unsplash);
+- "itens" (lista de 3 objetos com "idx", "titulo" e "comentario").
 """
-    data = safe_json(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
+    try:
+        data = safe_json(chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]))
+    except Exception as e:
+        print(f"  Erro na IA para {cat['name']}. Usando fallback de emergência.")
+        # Fallback de emergência para a editoria não sumir
+        data = {"blocos": [{"manchete": items[0]["title"], "resumo": "Resumo temporariamente indisponível.", "por_que_importa": "", "keyword": cat["slug"], "itens": [{"idx": i, "titulo": it["title"], "comentario": ""} for i, it in enumerate(items[:3])]}]}
     
     blocos_render = []
     for b in (data.get("blocos") or []):
@@ -200,7 +194,6 @@ Exemplo de estrutura:
         if final_itens:
             kw = b.get("keyword", cat["name"])
             img_url = get_image(kw)
-
             blocos_render.append({
                 "manchete": b.get("manchete", items[0]["title"]),
                 "resumo": b.get("resumo", ""),
@@ -212,8 +205,10 @@ Exemplo de estrutura:
     return {"slug": cat["slug"], "name": cat["name"], "color": cat["color"], "blocos": blocos_render}
 
 def translate(block, lang):
-    user = (f"Traduza para {LANGS[lang]['target']} o JSON abaixo. Mantenha exatamente as mesmas chaves e estrutura. Traduza os valores textuais. Não altere links, cores ou a chave 'image'.\n\n" + json.dumps(block, ensure_ascii=False))
-    return safe_json(chat([{"role": "system", "content": "Você é um tradutor jornalístico preciso."}, {"role": "user", "content": user}]))
+    user = (f"Traduza os textos do JSON abaixo para {LANGS[lang]['target']}. "
+            "Mantenha as chaves e a estrutura idênticas. Não altere links, cores ou a chave 'image'. "
+            "Retorne APENAS o JSON final.\n\n" + json.dumps(block, ensure_ascii=False))
+    return safe_json(chat([{"role": "system", "content": "Você é um tradutor jornalístico preciso."}, {"role": "user", "content": user}], json_mode=True))
 
 def get_header(lang, date_iso, updated):
     u = UI[lang]
@@ -273,12 +268,10 @@ def render_home(lang, date_iso, sections, updated):
 def render_category(lang, date_iso, section, updated):
     u = UI[lang]
     cards_html = ""
-    
     for b in section.get("blocos", []):
         lis = "".join(
             f'<li><a href="{html.escape(i["link"])}" target="_blank" rel="noopener">{html.escape(i["titulo"])}</a><span class="src">{html.escape(i["source"])}</span>' + (f'<p class="cm">{html.escape(i["comentario"])}</p>' if i.get("comentario") else "") + "</li>" for i in b["itens"])
         img_tag = f'<img src="{b["image"]}" alt="{section["name"]}">' if b.get("image") else ""
-        
         cards_html += f"""
         <article class="card" style="--cat:{section['color']};margin-bottom:22px">
             {img_tag}
@@ -323,7 +316,6 @@ def write_feed(lang, sections, date_iso):
         for b in s.get("blocos", []):
             items += f"<item><title>{html.escape(b['manchete'])}</title><link>{SITE_URL}/{rel(lang, lang, date_iso + '.html')}</link>"
             items += f"<guid isPermaLink=\"false\">{lang}-{date_iso}-{s['slug']}-{norm(b['manchete'])[:10]}</guid><description>{html.escape(b['resumo'])}</description><category>{html.escape(s['name'])}</category></item>"
-            
     xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Radar Global ({lang})</title>'
            f'<link>{SITE_URL}/{rel(lang, lang, "index.html")}</link><description>{html.escape(u["tagline"])}</description>'
            f'<language>{LANGS[lang]["locale"]}</language>{items}</channel></rss>')
@@ -339,39 +331,48 @@ def main():
 
     cats = json.loads((ROOT / "feeds.json").read_text(encoding="utf-8"))["categories"]
     seen, pt_sections = set(), []
+    
+    print("--- INICIANDO COLETA ---")
     for cat in cats:
         print(f"Coletando {cat['name']}...")
-        try:
-            items = fetch_category(cat, seen)
-            if not items: continue
-            print(f"  {len(items)} itens coletados.")
-            pt_sections.append(summarize(cat, items))
-        except Exception as e:
-            print(f"  ERRO ao processar {cat['name']}: {e}")
+        items = fetch_category(cat, seen)
+        if not items: 
+            print(f"  [AVISO] Nenhuma notícia encontrada para {cat['name']}. Pulando.")
+            continue
+        print(f"  {len(items)} itens. Resumindo...")
+        pt_sections.append(summarize(cat, items))
 
+    print("--- ENVIANDO TELEGRAM ---")
     send_telegram(pt_sections)
 
+    print("--- TRADUZINDO E PUBLICANDO ---")
     updated = NOW.strftime("%H:%M")
     for lang in LANGS:
-        try:
-            sections = pt_sections if lang == "pt" else [translate(s, lang) for s in pt_sections]
-        except Exception as e:
-            print(f"  ERRO ao traduzir para {lang}: {e}. Usando fallback PT.")
-            sections = pt_sections
+        sections_lang = []
+        for s in pt_sections:
+            if lang == "pt":
+                sections_lang.append(s)
+            else:
+                try:
+                    # Traduz uma editoria por vez. Se falhar, usa o fallback (PT) só para ela.
+                    sections_lang.append(translate(s, lang))
+                except Exception as e:
+                    print(f"  [ERRO] Falha ao traduzir {s['slug']} para {lang}. Usando PT como fallback.")
+                    sections_lang.append(s)
 
         folder = DOCS if lang == "pt" else DOCS / lang
         
-        home_page = render_home(lang, TODAY, sections, updated)
+        home_page = render_home(lang, TODAY, sections_lang, updated)
         (folder / "index.html").write_text(home_page, encoding="utf-8")
         (folder / f"{TODAY}.html").write_text(home_page, encoding="utf-8")
         
-        for s in sections:
+        for s in sections_lang:
             cat_page = render_category(lang, TODAY, s, updated)
             (folder / f"{s['slug']}.html").write_text(cat_page, encoding="utf-8")
             
         (folder / "about.html").write_text(render_static(lang, "about", TODAY), encoding="utf-8")
         (folder / "archive.html").write_text(render_static(lang, "archive", TODAY), encoding="utf-8")
-        write_feed(lang, sections, TODAY)
+        write_feed(lang, sections_lang, TODAY)
         print(f"  {lang}: publicado")
 
 if __name__ == "__main__":
