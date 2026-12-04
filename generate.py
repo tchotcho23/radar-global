@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Radar Global — panorama diário multilíngue (Layout Notícias v8.0)."""
+"""Resumo Radar — panorama diário multilíngue (Layout Notícias v8.0)."""
 import os, re, json, html, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -47,7 +47,7 @@ UI = {
            "explore": "Explorar Categorías", "yesterday": "Noticias de Ayer"},
 }
 
-SYSTEM = """Eres el editor de Radar Global, un portal de noticias que combina
+SYSTEM = """Eres el editor de Resumo Radar, un portal de noticias que combina
 seriedad editorial con un humor discreto e inteligente.
 Regras: nunca uses humor em mortes, tragédias, guerras, sofrimento humano ou
 catástrofes — nesses casos, tom sóbrio e respeitoso. Nunca inventes fatos:
@@ -111,7 +111,7 @@ def send_telegram(sections):
     target_slugs = ["brasil", "geopolitica", "cultura"]
     first_img = ""
     
-    text = f"<b>📡 Radar Global — {TODAY}</b>\n\n"
+    text = f"<b>📡 Resumo Radar — {TODAY}</b>\n\n"
     for s in sections:
         if s["slug"] not in target_slugs: continue
         if s.get("blocos"):
@@ -207,7 +207,7 @@ def get_header(lang):
     langs = "".join(f'<a class="{"on" if c == lang else ""}" href="{rel(lang, c, "index.html")}">{LANGS[c]["label"]}</a>' for c in LANGS)
     return f"""
     <header class="site"><div class="wrap">
-    <div class="brand">{svg_logo}<h1>Radar Global</h1></div>
+    <div class="brand">{svg_logo}<h1>Resumo Radar</h1></div>
     <p class="tagline">{u['tagline']}</p>
     <div class="meta"><span>{u['edition']} {date_str}</span>
     <span class="langs">{langs}</span></div>
@@ -270,7 +270,7 @@ def render_home(lang, sections_today, sections_yesterday, updated):
         </div>'''
 
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Radar Global — {TODAY}</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>Resumo Radar — {TODAY}</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
     {get_header(lang)}
     {get_nav(lang, sections_today)}
     <section class="highlights"><div class="wrap">{highlights}</div></section>
@@ -303,7 +303,7 @@ def render_category(lang, section):
             </div>
         </article>"""
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{section['name']} — Radar Global</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>{section['name']} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
     {get_header(lang)}
     {get_nav(lang, [section])}
     <main><div class="wrap" style="max-width:800px">
@@ -322,7 +322,7 @@ def render_static(lang, page):
         links = "".join(f'<li><a href="{d}.html">{u["edition"]} {d}</a></li>' for d in dates)
         title, body = u["archive"], f"<ul>{links}</ul>"
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{title} — Radar Global</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>{title} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
     {get_header(lang)}
     <main><div class="wrap" style="max-width:760px"><h2 style="font-family:Fraunces,serif">{title}</h2>{body}
     <p><a href="{rel(lang, lang, 'index.html')}">{u['back']}</a></p></div></main></body></html>"""
@@ -334,7 +334,7 @@ def write_feed(lang, sections):
         for b in s.get("blocos", []):
             items += f"<item><title>{html.escape(b['manchete'])}</title><link>{SITE_URL}/{rel(lang, lang, TODAY + '.html')}</link>"
             items += f"<guid isPermaLink=\"false\">{lang}-{TODAY}-{s['slug']}-{norm(b['manchete'])[:10]}</guid><description>{html.escape(b['resumo'])}</description><category>{html.escape(s['name'])}</category></item>"
-    xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Radar Global ({lang})</title>'
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>resumo Radar ({lang})</title>'
            f'<link>{SITE_URL}/{rel(lang, lang, "index.html")}</link><description>{html.escape(u["tagline"])}</description>'
            f'<language>{LANGS[lang]["locale"]}</language>{items}</channel></rss>')
     (DOCS / ("" if lang == "pt" else lang) / "feed.xml").write_text(xml, encoding="utf-8")
