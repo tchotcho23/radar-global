@@ -1,4 +1,4 @@
-name: Resumo Radar
+name: Radar Global diário
 on:
   schedule:
     - cron: "0 10,15,18,23 * * *"
