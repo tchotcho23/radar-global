@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resumo Radar — panorama diário multilíngue (Layout Notícias v8.0)."""
+"""Resumo Radar — panorama diário multilíngue."""
 import os, re, json, html, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -7,7 +7,7 @@ import feedparser, requests
 
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
-HISTORY_FILE = ROOT / "historico.json" # Arquivo que guarda as notícias de ontem
+HISTORY_FILE = ROOT / "historico.json"
 SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
 API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -27,19 +27,19 @@ LANGS = {
 }
 
 UI = {
-    "pt": {"tagline": "O mundo em perspectiva.", "why": "Por que importa:",
+    "pt": {"tagline": "Sua dose diária de notícias.", "why": "Por que importa:",
            "archive": "Arquivo", "about": "Sobre", "feed": "Feed RSS", "edition": "Edição de",
            "back": "← Voltar para hoje", "empty": "Sem notícias relevantes hoje.",
            "ai": "Resumos gerados com apoio de IA. Fontes citadas em cada item.",
            "privacy": "Não copiamos matérias: resumimos com nossas palavras e linkamos a fonte original.",
            "explore": "Explore as Editorias", "yesterday": "Notícias de Ontem"},
-    "en": {"tagline": "The world in perspective.", "why": "Why it matters:",
+    "en": {"tagline": "Your daily dose of news.", "why": "Why it matters:",
            "archive": "Archive", "about": "About", "feed": "RSS Feed", "edition": "Edition of",
            "back": "← Back to today", "empty": "No relevant news today.",
            "ai": "Summaries generated with AI support. Sources cited in every item.",
            "privacy": "We don't copy articles: we summarise in our own words and link to the original source.",
            "explore": "Explore Categories", "yesterday": "Yesterday's News"},
-    "es": {"tagline": "El mundo en perspectiva.", "why": "Por qué importa:",
+    "es": {"tagline": "Tu dosis diaria de noticias.", "why": "Por qué importa:",
            "archive": "Archivo", "about": "Acerca de", "feed": "Feed RSS", "edition": "Edición del",
            "back": "← Volver a hoy", "empty": "Sin noticias relevantes hoy.",
            "ai": "Resúmenes generados con apoyo de IA. Fuentes citadas en cada ítem.",
@@ -63,15 +63,11 @@ def rel(cur, target, page):
     return f"../{target}/{page}"
 
 def get_date_str(lang):
-    """Formata a data e hora no fuso local do idioma (Brasília, Londres, Madrid)"""
     tz = ZoneInfo(LANGS[lang]["tz"])
     dt = NOW_UTC.astimezone(tz)
-    if lang == "pt":
-        return dt.strftime("%d/%m/%Y às %H:%M (Horário de Brasília)")
-    elif lang == "en":
-        return dt.strftime("%d/%m/%Y at %H:%M (London Time)")
-    else:
-        return dt.strftime("%d/%m/%Y a las %H:%M (Hora de Madrid)")
+    if lang == "pt": return dt.strftime("%d/%m/%Y às %H:%M (Horário de Brasília)")
+    elif lang == "en": return dt.strftime("%d/%m/%Y at %H:%M (London Time)")
+    else: return dt.strftime("%d/%m/%Y a las %H:%M (Hora de Madrid)")
 
 def safe_json(text):
     text = text.strip()
@@ -104,28 +100,20 @@ def get_image(keyword):
     return ""
 
 def send_telegram(sections):
-    if not TG_TOKEN or not TG_CHAT:
-        print("Telegram não configurado.")
-        return
-    
+    if not TG_TOKEN or not TG_CHAT: return
     target_slugs = ["brasil", "geopolitica", "cultura"]
     first_img = ""
-    
     text = f"<b>📡 Resumo Radar — {TODAY}</b>\n\n"
     for s in sections:
         if s["slug"] not in target_slugs: continue
         if s.get("blocos"):
             b = s["blocos"][0]
-            if not first_img and b.get("image"):
-                first_img = b["image"]
-            
+            if not first_img and b.get("image"): first_img = b["image"]
             text += f"<b>{s['name']}</b>\n<i>{b['manchete']}</i>\n"
             resumo = b.get('resumo', '')
             if len(resumo) > 150: resumo = resumo[:147] + "..."
             text += f"{resumo}\n\n"
-    
     text += f"<a href='{SITE_URL}'>Ver portal completo</a>"
-    # Corta o texto com segurança para não estourar os 1024 caracteres do Telegram
     if len(text) > 1000: text = text[:1000] + "..."
     
     try:
@@ -133,13 +121,11 @@ def send_telegram(sections):
             r = requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
                           json={"chat_id": TG_CHAT, "photo": first_img, "caption": text, "parse_mode": "HTML"}, timeout=30)
             if r.status_code != 200:
-                print("Erro na foto. Enviando apenas texto. Detalhe:", r.text)
                 requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
                           json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}, timeout=30)
         else:
             requests.post(f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage",
                           json={"chat_id": TG_CHAT, "text": text, "parse_mode": "HTML"}, timeout=30)
-        print("Telegram enviado com sucesso!")
     except Exception as e:
         print("Erro no Telegram:", e)
 
@@ -148,7 +134,7 @@ def fetch_category(cat, seen):
     for url in cat["feeds"]:
         if len(out) >= MAX_ITEMS: break
         try:
-            feed = feedparser.parse(url, agent="RadarGlobalBot/1.0")
+            feed = feedparser.parse(url, agent="ResumoRadarBot/1.0")
         except Exception as e:
             print("  feed falhou:", url, e); continue
         src = feed.feed.get("title") or url.split("/")[2]
@@ -196,8 +182,7 @@ Cada bloco precisa de: "manchete", "resumo" (3 frases), "por_que_importa" (1 fra
     return {"slug": cat["slug"], "name": cat["name"], "color": cat["color"], "blocos": blocos_render}
 
 def translate(block, lang):
-    user = (f"Traduza os textos do JSON abaixo para {LANGS[lang]['target']}. "
-            "Mantenha as chaves e a estrutura. Não altere links, cores ou 'image'. Retorne APENAS o JSON.\n\n" + json.dumps(block, ensure_ascii=False))
+    user = (f"Traduza para {LANGS[lang]['target']}. Mantenha chaves e estrutura. Não altere links, cores ou 'image'. Retorne APENAS o JSON.\n\n" + json.dumps(block, ensure_ascii=False))
     return safe_json(chat([{"role": "system", "content": "Você é um tradutor jornalístico preciso."}, {"role": "user", "content": user}], json_mode=True))
 
 def get_header(lang):
@@ -220,8 +205,6 @@ def get_nav(lang, sections):
 
 def render_home(lang, sections_today, sections_yesterday, updated):
     u = UI[lang]
-    
-    # Renderiza os Destaques de Hoje
     highlights = ""
     for s in sections_today:
         if s.get("blocos"):
@@ -237,15 +220,12 @@ def render_home(lang, sections_today, sections_yesterday, updated):
                 </div>
             </a>'''
     
-    # Renderiza os botões das editorias
     explore_cards = []
     for s in sections_today:
         explore_cards.append(
-            f'<a href="{rel(lang, lang, s["slug"] + ".html")}" style="background:#fff;border:1px solid var(--line);border-top:4px solid {s["color"]};border-radius:12px;padding:20px;text-decoration:none;color:var(--ink);display:flex;align-items:center;justify-content:center;font-weight:700;font-family:Fraunces,Georgia,serif;font-size:18px;box-shadow:0 2px 8px rgba(0,0,0,.04);transition:.2s" onmouseover="this.style.transform=\'translateY(-2px)\'" onmouseout="this.style.transform=\'none\'">'
-            f'{s["name"]}</a>'
+            f'<a href="{rel(lang, lang, s["slug"] + ".html")}" class="explore-btn" style="--cat:{s["color"]}">{s["name"]}</a>'
         )
 
-    # Renderiza a seção de Ontem (se existir)
     yesterday_html = ""
     if sections_yesterday:
         y_cards = ""
@@ -262,23 +242,20 @@ def render_home(lang, sections_today, sections_yesterday, updated):
                         <p class="lead" style="font-size:13px">{b["resumo"][:100]}...</p>
                     </div>
                 </article>'''
-        
         yesterday_html = f'''
         <div style="margin-top: 50px; border-top: 2px dashed var(--line); padding-top: 20px;">
-            <h2 style="font-family:Fraunces,serif;font-size:22px;margin-bottom:20px;color:var(--muted)">{u['yesterday']}</h2>
+            <h2 style="font-family:Georgia,serif;font-size:22px;margin-bottom:20px;color:var(--muted)">{u['yesterday']}</h2>
             <div class="grid">{y_cards}</div>
         </div>'''
 
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Resumo Radar — {TODAY}</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>Resumo Radar — {TODAY}</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"><link rel="manifest" href="{'' if lang == 'pt' else '../'}manifest.json"><meta name="theme-color" content="#0F2A44"><script>if ('serviceWorker' in navigator) {{ navigator.serviceWorker.register('{'' if lang == 'pt' else '../'}sw.js'); }}</script></head><body>
     {get_header(lang)}
     {get_nav(lang, sections_today)}
     <section class="highlights"><div class="wrap">{highlights}</div></section>
     <main><div class="wrap">
-        <h2 style="font-family:Fraunces,serif;font-size:24px;margin:20px 0 20px 0;text-align:center">{u['explore']}</h2>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 200px),1fr));gap:16px">
-            {''.join(explore_cards)}
-        </div>
+        <h2 style="font-family:Georgia,serif;font-size:24px;margin:20px 0 20px 0;text-align:center">{u['explore']}</h2>
+        <div class="explore-grid">{''.join(explore_cards)}</div>
         {yesterday_html}
     </div></main>
     <footer class="site"><div class="wrap"><p>{u['ai']}<br>{u['privacy']}</p>
@@ -303,7 +280,7 @@ def render_category(lang, section):
             </div>
         </article>"""
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{section['name']} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>{section['name']} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"><link rel="manifest" href="{'' if lang == 'pt' else '../'}manifest.json"><meta name="theme-color" content="#0F2A44"><script>if ('serviceWorker' in navigator) {{ navigator.serviceWorker.register('{'' if lang == 'pt' else '../'}sw.js'); }}</script></head><body>
     {get_header(lang)}
     {get_nav(lang, [section])}
     <main><div class="wrap" style="max-width:800px">
@@ -322,9 +299,9 @@ def render_static(lang, page):
         links = "".join(f'<li><a href="{d}.html">{u["edition"]} {d}</a></li>' for d in dates)
         title, body = u["archive"], f"<ul>{links}</ul>"
     return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{title} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"></head><body>
+    <title>{title} — Resumo Radar</title><link rel="stylesheet" href="{'' if lang == 'pt' else '../'}style.css"><link rel="manifest" href="{'' if lang == 'pt' else '../'}manifest.json"><meta name="theme-color" content="#0F2A44"><script>if ('serviceWorker' in navigator) {{ navigator.serviceWorker.register('{'' if lang == 'pt' else '../'}sw.js'); }}</script></head><body>
     {get_header(lang)}
-    <main><div class="wrap" style="max-width:760px"><h2 style="font-family:Fraunces,serif">{title}</h2>{body}
+    <main><div class="wrap" style="max-width:760px"><h2 style="font-family:Georgia,serif">{title}</h2>{body}
     <p><a href="{rel(lang, lang, 'index.html')}">{u['back']}</a></p></div></main></body></html>"""
 
 def write_feed(lang, sections):
@@ -334,7 +311,7 @@ def write_feed(lang, sections):
         for b in s.get("blocos", []):
             items += f"<item><title>{html.escape(b['manchete'])}</title><link>{SITE_URL}/{rel(lang, lang, TODAY + '.html')}</link>"
             items += f"<guid isPermaLink=\"false\">{lang}-{TODAY}-{s['slug']}-{norm(b['manchete'])[:10]}</guid><description>{html.escape(b['resumo'])}</description><category>{html.escape(s['name'])}</category></item>"
-    xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>resumo Radar ({lang})</title>'
+    xml = (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Resumo Radar ({lang})</title>'
            f'<link>{SITE_URL}/{rel(lang, lang, "index.html")}</link><description>{html.escape(u["tagline"])}</description>'
            f'<language>{LANGS[lang]["locale"]}</language>{items}</channel></rss>')
     (DOCS / ("" if lang == "pt" else lang) / "feed.xml").write_text(xml, encoding="utf-8")
@@ -357,18 +334,15 @@ def main():
         if not items: continue
         pt_sections.append(summarize(cat, items))
 
-    # Carrega o histórico de ontem (se existir)
     yesterday_sections = []
     if HISTORY_FILE.exists():
         try:
             hist_data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
             if hist_data.get("date") != TODAY:
                 yesterday_sections = hist_data.get("sections", [])
-                print("Histórico de ontem carregado com sucesso!")
         except Exception as e:
             print("Erro ao ler histórico:", e)
 
-    # Salva os dados de hoje no arquivo de histórico
     HISTORY_FILE.write_text(json.dumps({"date": TODAY, "sections": pt_sections}, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("--- ENVIANDO TELEGRAM ---")
