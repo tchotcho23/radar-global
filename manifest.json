@@ -1,0 +1,15 @@
+{
+  "name": "Resumo Radar",
+  "short_name": "Resumo",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F2A44",
+  "theme_color": "#F2B705",
+  "icons": [
+    {
+      "src": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/2f/Google_2015_logo.svg/192px-Google_2015_logo.svg.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}
