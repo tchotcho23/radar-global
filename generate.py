@@ -321,6 +321,11 @@ def main():
     DOCS.mkdir(exist_ok=True)
     (DOCS / ".nojekyll").touch()
     (DOCS / "style.css").write_text((ROOT / "style.css").read_text(encoding="utf-8"), encoding="utf-8")
+    
+    # NOVO: Copia os arquivos do PWA para a pasta docs
+    (DOCS / "manifest.json").write_text((ROOT / "manifest.json").read_text(encoding="utf-8"), encoding="utf-8")
+    (DOCS / "sw.js").write_text((ROOT / "sw.js").read_text(encoding="utf-8"), encoding="utf-8")
+    
     for code, L in LANGS.items():
         if L["dir"]: (DOCS / L["dir"]).mkdir(exist_ok=True)
 
